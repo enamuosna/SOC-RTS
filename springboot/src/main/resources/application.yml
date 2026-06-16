@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: rts-cyberdefense
+
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/rts_cyberdefense}
+    username: ${DB_USER:rts_user}
+    password: ${DB_PASS:rts_pass}
+    driver-class-name: org.postgresql.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    default-property-inclusion: non_null
+
+server:
+  port: 8080
+
+# URL du microservice ML Flask
+ml:
+  service:
+    url: ${ML_SERVICE_URL:http://localhost:5001}
+    timeout-seconds: 10
+
+# ── JWT ──────────────────────────────────────────────────────────────
+jwt:
+  # Clé secrète HS256 — à changer en production via variable d'environnement
+  secret: ${JWT_SECRET:RTS-CyberDefense-SecretKey-2024-ESP-Dakar-M2GLSI-HS256-512bits!!}
+  expiration-ms: 86400000   # 24 heures
+
+logging:
+  level:
+    sn.rts: INFO
+    org.hibernate.SQL: WARN

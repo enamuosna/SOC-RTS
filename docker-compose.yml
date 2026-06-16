@@ -1,0 +1,80 @@
+services:
+
+  # ── 1. PostgreSQL ────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB:       rts_cyberdefense
+      POSTGRES_USER:     rts_user
+      POSTGRES_PASSWORD: rts_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - rts_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rts_user -d rts_cyberdefense"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # ── 2. Microservice ML Flask (Python) ────────────────────────────
+  flask-ml:
+    build:
+      context: ./ml-service
+      dockerfile: Dockerfile
+    environment:
+      MODEL_PATH: /app/model/model.pkl
+    ports:
+      - "5001:5001"
+    volumes:
+      - ./ml-service/model:/app/model    # sans :ro → init_model.py peut écrire
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:5001/api/ml/health')\" 2>/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 25s
+    restart: unless-stopped
+
+  # ── 3. Backend Spring Boot (Java 21) ─────────────────────────────
+  springboot:
+    build:
+      context: ./springboot
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      flask-ml:
+        condition: service_healthy
+    environment:
+      DATABASE_URL:    jdbc:postgresql://postgres:5432/rts_cyberdefense
+      DB_USER:         rts_user
+      DB_PASS:         rts_pass
+      ML_SERVICE_URL:  http://flask-ml:5001
+      JWT_SECRET:      RTS-CyberDefense-SecretKey-2024-ESP-Dakar-M2GLSI-HS256-512bits!!
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/stats || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 8
+      start_period: 30s
+    restart: unless-stopped
+
+  # ── 4. Frontend Angular + Nginx ──────────────────────────────────
+  angular-soc:
+    build:
+      context: ./angular-soc
+      dockerfile: Dockerfile
+    depends_on:
+      springboot:
+        condition: service_healthy
+    ports:
+      - "4200:80"
+    restart: unless-stopped
+
+volumes:
+  rts_pgdata:
+    driver: local
