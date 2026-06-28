@@ -16,9 +16,12 @@ import sn.rts.cyberdefense.repository.NetworkEventRepository;
 
 import java.time.LocalDateTime;
 import java.util.ArrayDeque;
+import java.util.Collection;
 import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -30,11 +33,14 @@ public class NetworkEventService {
     private final AttackSequenceRepository  seqRepo;
     private final MlClientService           mlClient;
 
-    // Fenêtre de corrélation temporelle : srcIp → timestamps alertes critiques
-    private final Map<String, Deque<LocalDateTime>> correlWindow = new ConcurrentHashMap<>();
+    // Fenêtre de corrélation temporelle : srcIp → marqueurs d'alertes critiques
+    private final Map<String, Deque<AlertMark>> correlWindow = new ConcurrentHashMap<>();
 
     private static final int CORR_WINDOW_SEC = 120;
     private static final int CORR_MIN_ALERTS = 5;
+
+    /** Marqueur d'une alerte critique dans la fenêtre de corrélation. */
+    private record AlertMark(LocalDateTime ts, String attackType, int score) {}
 
     /**
      * Traite un événement réseau entrant :
@@ -85,7 +91,8 @@ public class NetworkEventService {
 
             // 4. Corrélation temporelle pour les alertes critiques
             if ("CRITIQUE".equals(sev)) {
-                checkSequence(dto.getSrcIp(), dto.getDstIp());
+                checkSequence(dto.getSrcIp(), dto.getDstIp(),
+                        dto.getAttackType(), pred.getScore());
             }
             return toDto(alert, event);
         }
@@ -93,37 +100,65 @@ public class NetworkEventService {
     }
 
     /** Vérifie si une séquence d'attaque est en cours depuis srcIp. */
-    private void checkSequence(String srcIp, String dstIp) {
+    private void checkSequence(String srcIp, String dstIp, String attackType, int score) {
         LocalDateTime now    = LocalDateTime.now();
         LocalDateTime cutoff = now.minusSeconds(CORR_WINDOW_SEC);
 
         // Obtenir ou créer la fenêtre pour cette IP (ArrayDeque thread-safe via ConcurrentHashMap)
-        Deque<LocalDateTime> window = correlWindow.computeIfAbsent(
+        Deque<AlertMark> window = correlWindow.computeIfAbsent(
                 srcIp, k -> new ArrayDeque<>()
         );
 
         synchronized (window) {
-            window.addLast(now);
-            // Nettoyer les timestamps hors fenêtre
-            window.removeIf(t -> t.isBefore(cutoff));
+            window.addLast(new AlertMark(now, attackType, score));
+            // Nettoyer les marqueurs hors fenêtre
+            window.removeIf(m -> m.ts().isBefore(cutoff));
 
             if (window.size() >= CORR_MIN_ALERTS) {
-                int count = window.size();
-                window.clear(); // reset pour éviter doublons
+                int count    = window.size();
+                int maxScore = window.stream().mapToInt(AlertMark::score).max().orElse(score);
 
-                log.warn("[SEQUENCE] Attaque détectée depuis {} → {} ({} alertes / {}s)",
-                        srcIp, dstIp, count, CORR_WINDOW_SEC);
+                // Phases réelles observées, dédupliquées et dans l'ordre chronologique
+                LinkedHashSet<String> phases = new LinkedHashSet<>();
+                for (AlertMark m : window) phases.add(mapPhase(m.attackType()));
+                String phasesJson = toJsonArray(phases);
+
+                window.clear(); // reset pour éviter les doublons
+
+                log.warn("[SEQUENCE] Attaque détectée depuis {} → {} ({} alertes / {}s) phases={} maxScore={}",
+                        srcIp, dstIp, count, CORR_WINDOW_SEC, phases, maxScore);
 
                 AttackSequence seq = AttackSequence.builder()
                         .attackerIp(srcIp)
                         .targetIp(dstIp)
-                        .phases("[\"Reconnaissance\",\"Mouvement_Lateral\"]")
-                        .maxScore(100)
+                        .phases(phasesJson)
+                        .maxScore(maxScore)
                         .alertCount(count)
                         .build();
                 seqRepo.save(seq);
             }
         }
+    }
+
+    /** Mappe un type d'attaque vers une phase de la kill-chain (lisible dans le dashboard). */
+    static String mapPhase(String attackType) {
+        if (attackType == null) return "Anomalie";
+        return switch (attackType) {
+            case "Port_Scan"                       -> "Reconnaissance";
+            case "RDP_BruteForce", "SSH_BruteForce"-> "Accès_Initial";
+            case "SMB_AdminShares", "SMB_Lateral"  -> "Mouvement_Latéral";
+            case "Data_Exfiltration"               -> "Exfiltration";
+            case "C2_Beacon"                       -> "Command_Control";
+            case "Ransomware"                      -> "Impact";
+            default                                 -> "Anomalie";
+        };
+    }
+
+    /** Sérialise une collection de chaînes en tableau JSON (échappe les guillemets). */
+    static String toJsonArray(Collection<String> items) {
+        return items.stream()
+                .map(s -> "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
+                .collect(Collectors.joining(",", "[", "]"));
     }
 
     // ── Mapper entité → DTO ──────────────────────────────────────

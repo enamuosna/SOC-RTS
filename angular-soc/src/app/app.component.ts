@@ -1,5 +1,6 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { CommonModule }      from '@angular/common';
+import { FormsModule }       from '@angular/forms';
 import { RouterOutlet, RouterLink, RouterLinkActive, Router } from '@angular/router';
 import { MatSidenavModule }  from '@angular/material/sidenav';
 import { MatToolbarModule }  from '@angular/material/toolbar';
@@ -8,6 +9,7 @@ import { MatIconModule }     from '@angular/material/icon';
 import { MatButtonModule }   from '@angular/material/button';
 import { MatBadgeModule }    from '@angular/material/badge';
 import { MatTooltipModule }  from '@angular/material/tooltip';
+import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { CyberdefenseApiService } from './core/services/cyberdefense-api.service';
 import { AuthService }       from './core/services/auth.service';
 import { interval }          from 'rxjs';
@@ -18,9 +20,10 @@ import { environment }       from '../environments/environment';
   selector: 'app-root',
   standalone: true,
   imports: [
-    CommonModule, RouterOutlet, RouterLink, RouterLinkActive,
+    CommonModule, FormsModule, RouterOutlet, RouterLink, RouterLinkActive,
     MatSidenavModule, MatToolbarModule, MatListModule,
     MatIconModule, MatButtonModule, MatBadgeModule, MatTooltipModule,
+    MatProgressSpinnerModule,
   ],
   template: `
 @if (isLoginPage()) {
@@ -90,6 +93,9 @@ import { environment }       from '../environments/environment';
           {{ user()!.role }}
         </span>
         <span class="username mono">{{ user()!.username }}</span>
+        <button mat-icon-button class="pwd-btn" matTooltip="Changer mon mot de passe" (click)="openPwdModal()">
+          <mat-icon>vpn_key</mat-icon>
+        </button>
         <button mat-icon-button class="logout-btn" matTooltip="Se déconnecter" (click)="logout()">
           <mat-icon>logout</mat-icon>
         </button>
@@ -103,6 +109,54 @@ import { environment }       from '../environments/environment';
   </mat-sidenav-content>
 
 </mat-sidenav-container>
+
+<!-- ══ Modal changement de mot de passe ══════════════════════════════ -->
+@if (pwdModal()) {
+  <div class="modal-backdrop" (click)="closePwdModal()">
+    <div class="modal-card" (click)="$event.stopPropagation()">
+      <div class="modal-header">
+        <mat-icon>vpn_key</mat-icon>
+        <span>Changer mon mot de passe</span>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label class="field-label">MOT DE PASSE ACTUEL</label>
+          <input class="field-input" type="password" [(ngModel)]="pwdForm.oldPassword"
+                 name="oldPwd" autocomplete="current-password" placeholder="••••••••••"/>
+        </div>
+        <div class="field-group">
+          <label class="field-label">NOUVEAU MOT DE PASSE</label>
+          <input class="field-input" type="password" [(ngModel)]="pwdForm.newPassword"
+                 name="newPwd" autocomplete="new-password" placeholder="8 caractères minimum"/>
+        </div>
+        <div class="field-group">
+          <label class="field-label">CONFIRMER</label>
+          <input class="field-input" type="password" [(ngModel)]="pwdForm.confirm"
+                 name="confirmPwd" autocomplete="new-password" placeholder="Répéter le mot de passe"/>
+        </div>
+        @if (pwdForm.newPassword && pwdForm.confirm && pwdForm.newPassword !== pwdForm.confirm) {
+          <div class="error-inline">Les mots de passe ne correspondent pas</div>
+        }
+        @if (pwdError()) {
+          <div class="modal-error"><mat-icon>error</mat-icon> {{ pwdError() }}</div>
+        }
+      </div>
+      <div class="modal-footer">
+        <button class="btn-ghost" (click)="closePwdModal()">Annuler</button>
+        <button class="btn-primary"
+                [disabled]="pwdSaving() || !pwdForm.oldPassword || pwdForm.newPassword !== pwdForm.confirm || pwdForm.newPassword.length < 8"
+                (click)="submitPwd()">
+          @if (pwdSaving()) { <mat-spinner diameter="16"></mat-spinner> }
+          Enregistrer
+        </button>
+      </div>
+    </div>
+  </div>
+}
+
+@if (pwdToast()) {
+  <div class="toast"><mat-icon>check_circle</mat-icon> {{ pwdToast() }}</div>
+}
 
 }
   `,
@@ -135,10 +189,34 @@ import { environment }       from '../environments/environment';
     .role-analyste  { background: rgba(255,196,0,0.12); color: #ffc400; border: 1px solid rgba(255,196,0,0.25); }
     .role-viewer    { background: rgba(0,230,118,0.08); color: #00e676; border: 1px solid rgba(0,230,118,0.2); }
     .username       { font-size: 0.75rem; color: var(--text); }
+    .pwd-btn        { color: #3a6080 !important; }
+    .pwd-btn:hover  { color: var(--cyan) !important; }
     .logout-btn     { color: #3a6080 !important; }
     .logout-btn:hover { color: var(--red) !important; }
     .main-content   { background: var(--bg); }
     .content-area   { padding: 20px; overflow-y: auto; height: calc(100vh - 52px); }
+
+    /* ── Modal changement de mot de passe ─────────────────────────────── */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 1000; display: flex; align-items: center; justify-content: center; backdrop-filter: blur(2px); }
+    .modal-card     { background: #081422; border: 1px solid #0a2540; border-radius: 8px; width: 420px; max-width: 95vw; box-shadow: 0 20px 60px rgba(0,0,0,0.7); overflow: hidden; }
+    .modal-header   { display: flex; align-items: center; gap: 10px; padding: 18px 22px; background: rgba(0,212,255,0.05); border-bottom: 1px solid var(--border); font-size: 0.95rem; font-weight: 700; color: var(--white); }
+    .modal-header mat-icon { color: var(--cyan); }
+    .modal-body     { padding: 22px; display: flex; flex-direction: column; gap: 16px; }
+    .modal-footer   { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 22px; border-top: 1px solid var(--border); }
+    .modal-error    { padding: 10px 14px; background: rgba(255,45,85,0.1); border: 1px solid rgba(255,45,85,0.3); border-radius: 4px; color: var(--red); font-size: 0.8rem; display: flex; align-items: center; gap: 8px; }
+    .modal-error mat-icon { font-size: 16px; width: 16px; height: 16px; }
+    .field-group    { display: flex; flex-direction: column; gap: 6px; }
+    .field-label    { font-size: 0.6rem; letter-spacing: 2px; color: #3a6080; font-weight: 700; }
+    .field-input    { background: #04090f; border: 1px solid var(--border); border-radius: 4px; color: var(--white); padding: 10px 12px; font-size: 0.85rem; outline: none; transition: border-color .2s; font-family: inherit; width: 100%; }
+    .field-input:focus { border-color: var(--cyan); }
+    .error-inline   { color: var(--red); font-size: 0.75rem; }
+    .btn-primary    { display: inline-flex; align-items: center; gap: 6px; background: rgba(0,212,255,0.1); border: 1px solid rgba(0,212,255,0.3); color: var(--cyan); border-radius: 4px; padding: 8px 16px; font-size: 0.82rem; font-weight: 700; cursor: pointer; letter-spacing: 0.5px; font-family: inherit; }
+    .btn-primary:hover:not(:disabled) { background: rgba(0,212,255,0.18); }
+    .btn-ghost      { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1px solid var(--border); color: var(--text); border-radius: 4px; padding: 8px 16px; font-size: 0.82rem; cursor: pointer; font-family: inherit; }
+    .btn-ghost:hover { border-color: var(--text); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .toast { position: fixed; bottom: 24px; right: 24px; background: rgba(0,230,118,0.12); border: 1px solid rgba(0,230,118,0.35); color: var(--green); border-radius: 6px; padding: 12px 18px; font-size: 0.85rem; display: flex; align-items: center; gap: 8px; z-index: 2000; box-shadow: 0 4px 20px rgba(0,0,0,0.4); }
+    .toast mat-icon { font-size: 18px; width: 18px; height: 18px; }
   `]
 })
 export class AppComponent implements OnInit {
@@ -146,6 +224,13 @@ export class AppComponent implements OnInit {
   unacked  = 0;
   mlUp     = false;
   mlStatus = 'Vérification...';
+
+  // ── Modal changement de mot de passe ──────────────────────────────
+  pwdModal  = signal(false);
+  pwdSaving = signal(false);
+  pwdError  = signal('');
+  pwdToast  = signal('');
+  pwdForm   = { oldPassword: '', newPassword: '', confirm: '' };
 
   constructor(
     private api  : CyberdefenseApiService,
@@ -170,4 +255,38 @@ export class AppComponent implements OnInit {
   }
 
   logout() { this.auth.logout(); }
+
+  // ── Changement de mot de passe ────────────────────────────────────
+  openPwdModal() {
+    this.pwdForm = { oldPassword: '', newPassword: '', confirm: '' };
+    this.pwdError.set('');
+    this.pwdModal.set(true);
+  }
+
+  closePwdModal() { this.pwdModal.set(false); }
+
+  submitPwd() {
+    if (this.pwdForm.newPassword !== this.pwdForm.confirm) {
+      this.pwdError.set('Les mots de passe ne correspondent pas');
+      return;
+    }
+    if (this.pwdForm.newPassword.length < 8) {
+      this.pwdError.set('Le mot de passe doit faire au moins 8 caractères');
+      return;
+    }
+    this.pwdSaving.set(true);
+    this.pwdError.set('');
+    this.auth.changePassword(this.pwdForm.oldPassword, this.pwdForm.newPassword).subscribe({
+      next: () => {
+        this.pwdSaving.set(false);
+        this.closePwdModal();
+        this.pwdToast.set('Mot de passe modifié avec succès');
+        setTimeout(() => this.pwdToast.set(''), 3000);
+      },
+      error: e => {
+        this.pwdSaving.set(false);
+        this.pwdError.set(e.error?.error ?? 'Erreur lors du changement de mot de passe');
+      },
+    });
+  }
 }

@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -12,6 +13,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -38,6 +40,11 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .cors(c -> c.configurationSource(corsSource()))
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            // 401 si non authentifié (token absent/expiré/invalide) → déconnexion auto côté front.
+            // 403 si authentifié mais rôle insuffisant (pas de déconnexion).
+            .exceptionHandling(e -> e
+                    .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
+                    .accessDeniedHandler((req, res, ex) -> res.setStatus(HttpStatus.FORBIDDEN.value())))
             .authorizeHttpRequests(auth -> auth
                 // ── Endpoint de login public ──────────────────────────
                 .requestMatchers("/api/auth/login").permitAll()
@@ -49,6 +56,9 @@ public class SecurityConfig {
                 // ── Acquittement alertes : ADMIN + ANALYSTE ───────────
                 .requestMatchers(HttpMethod.PATCH, "/api/alerts/**")
                     .hasAnyRole("ADMIN", "ANALYSTE")
+                // ── Changement de son propre mot de passe : tout utilisateur connecté
+                .requestMatchers(HttpMethod.POST, "/api/users/me/change-password")
+                    .authenticated()
                 // ── Gestion utilisateurs : ADMIN seulement
                 .requestMatchers("/api/users/**").hasRole("ADMIN")
                 // ── Résolution séquences : ADMIN seulement ────────────

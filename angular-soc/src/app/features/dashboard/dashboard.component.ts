@@ -13,6 +13,7 @@ import { switchMap, startWith } from 'rxjs/operators';
 import { Chart, registerables }        from 'chart.js';
 import { CyberdefenseApiService } from '../../core/services/cyberdefense-api.service';
 import { SimulationService }      from '../../core/services/simulation.service';
+import { AuthService }            from '../../core/services/auth.service';
 import { AlertDto, StatsDto }     from '../../core/models/models';
 import { environment }            from '../../../environments/environment';
 
@@ -141,7 +142,7 @@ Chart.register(...registerables);
       </div>
 
       <mat-divider></mat-divider>
-      <div style="padding:12px 0 4px">
+      <div style="padding:12px 0 4px" *ngIf="canSimulate">
         <button mat-stroked-button color="warn"
                 (click)="simulateAttack()" [disabled]="simRunning"
                 style="width:100%">
@@ -154,6 +155,10 @@ Chart.register(...registerables);
           <mat-icon>wifi</mat-icon>
           Générer trafic normal
         </button>
+      </div>
+      <div *ngIf="!canSimulate" class="text-muted"
+           style="padding:12px 0 4px;font-size:.7rem;text-align:center">
+        Injection d'événements réservée aux rôles ADMIN / ANALYSTE
       </div>
     </mat-card>
   </div>
@@ -218,6 +223,7 @@ export class DashboardComponent implements OnInit, OnDestroy, AfterViewInit {
   baseline: any = null;
   recentAlerts: AlertDto[] = [];
   simRunning = false;
+  canSimulate = false;
 
   private chart!: Chart;
   private sub!: Subscription;
@@ -228,7 +234,10 @@ export class DashboardComponent implements OnInit, OnDestroy, AfterViewInit {
   constructor(
     private api: CyberdefenseApiService,
     private sim: SimulationService,
-  ) {}
+    private auth: AuthService,
+  ) {
+    this.canSimulate = this.auth.hasRole('ADMIN', 'ANALYSTE');
+  }
 
   ngOnInit() {
     this.sub = interval(environment.pollIntervalMs).pipe(

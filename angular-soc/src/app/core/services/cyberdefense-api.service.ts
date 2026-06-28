@@ -3,7 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
-import { AlertDto, StatsDto, AttackSequence, NetworkEventDto } from '../models/models';
+import { AlertDto, StatsDto, AttackSequence, NetworkEventDto, PageResponse } from '../models/models';
 
 @Injectable({ providedIn: 'root' })
 export class CyberdefenseApiService {
@@ -22,6 +22,24 @@ export class CyberdefenseApiService {
     return this.http.get<AlertDto[]>(`${this.api}/alerts?limit=${limit}`).pipe(
       catchError(() => of([]))
     );
+  }
+
+  /** Journal paginé avec filtres serveur (sévérité, acquittement). */
+  getAlertsPage(page = 0, size = 25, severity = '', acknowledged = ''): Observable<PageResponse<AlertDto>> {
+    let params = `page=${page}&size=${size}`;
+    if (severity)         params += `&severity=${encodeURIComponent(severity)}`;
+    if (acknowledged !== '') params += `&acknowledged=${acknowledged}`;
+    return this.http.get<PageResponse<AlertDto>>(`${this.api}/alerts/page?${params}`).pipe(
+      catchError(() => of({ content: [], totalElements: 0, totalPages: 0, page, size }))
+    );
+  }
+
+  /** Export du journal filtré au format CSV ou PDF (téléchargement binaire). */
+  exportAlerts(format: 'csv' | 'pdf', severity = '', acknowledged = ''): Observable<Blob> {
+    let params = `format=${format}`;
+    if (severity)         params += `&severity=${encodeURIComponent(severity)}`;
+    if (acknowledged !== '') params += `&acknowledged=${acknowledged}`;
+    return this.http.get(`${this.api}/alerts/export?${params}`, { responseType: 'blob' });
   }
 
   acknowledgeAlert(id: number, comment = 'Acquitté via dashboard'): Observable<AlertDto> {

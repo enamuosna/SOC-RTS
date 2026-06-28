@@ -8,6 +8,9 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+COPY features.py .
+COPY train.py .
+COPY make_figures.py .
 COPY app.py .
 COPY init_model.py .
 

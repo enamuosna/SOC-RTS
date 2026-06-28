@@ -49,6 +49,14 @@ export class AuthService {
     this.router.navigate(['/login']);
   }
 
+  /** Changement de son propre mot de passe (tout rôle authentifié). */
+  changePassword(oldPassword: string, newPassword: string): Observable<{ message: string }> {
+    return this.http.post<{ message: string }>(
+      `${this.api}/users/me/change-password`,
+      { oldPassword, newPassword }
+    );
+  }
+
   getToken(): string | null {
     return localStorage.getItem(TOKEN_KEY);
   }

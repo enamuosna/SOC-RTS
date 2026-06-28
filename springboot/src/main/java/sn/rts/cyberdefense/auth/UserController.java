@@ -78,21 +78,5 @@ public class UserController {
         return ResponseEntity.ok(Map.of("message", "Mot de passe modifié"));
     }
 
-    // ── Gestion des erreurs ──────────────────────────────────────────────────
-    @ExceptionHandler(UserService.AuthException.class)
-    public ResponseEntity<?> handleAuth(UserService.AuthException e) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", e.getMessage()));
-    }
-    @ExceptionHandler(UserService.ConflictException.class)
-    public ResponseEntity<?> handleConflict(UserService.ConflictException e) {
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
-    }
-    @ExceptionHandler(UserService.NotFoundException.class)
-    public ResponseEntity<?> handleNotFound(UserService.NotFoundException e) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
-    }
-    @ExceptionHandler(UserService.BusinessException.class)
-    public ResponseEntity<?> handleBusiness(UserService.BusinessException e) {
-        return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
-    }
+    // Les erreurs métier sont gérées de façon centralisée par GlobalExceptionHandler.
 }

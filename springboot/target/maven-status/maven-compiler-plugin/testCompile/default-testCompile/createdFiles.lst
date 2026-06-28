@@ -1,0 +1,4 @@
+sn\rts\cyberdefense\service\AlertExporterTest.class
+sn\rts\cyberdefense\service\NetworkEventServiceTest.class
+sn\rts\cyberdefense\auth\UserServiceTest.class
+sn\rts\cyberdefense\security\JwtServiceTest.class

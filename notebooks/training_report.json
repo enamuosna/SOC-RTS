@@ -1,6 +1,6 @@
 {
   "model": "IForest+LOF",
-  "trained_at": "2026-06-09T07:33:33.317835",
+  "trained_at": "2026-06-24T19:23:34.460718",
   "training_events": 4950,
   "test_events": 135,
   "metrics": {

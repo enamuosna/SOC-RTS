@@ -6,11 +6,12 @@ import { provideRouter }           from '@angular/router';
 import { AppComponent }            from './app/app.component';
 import { routes }                  from './app/app.routes';
 import { jwtInterceptor }          from './app/core/guards/jwt.interceptor';
+import { errorInterceptor }        from './app/core/guards/error.interceptor';
 
 bootstrapApplication(AppComponent, {
   providers: [
     provideAnimations(),
-    provideHttpClient(withInterceptors([jwtInterceptor])),
+    provideHttpClient(withInterceptors([jwtInterceptor, errorInterceptor])),
     provideRouter(routes),
   ]
 }).catch(err => console.error(err));
